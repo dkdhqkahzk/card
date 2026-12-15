@@ -49,6 +49,20 @@
       <button id="btnNext" class="icon-btn" title="다음 장면 (→)">▶</button>
       <button id="btnLast" class="icon-btn" title="마지막 장면 (End)">⏭</button>
     </div>
+    <div class="conduct-ctrl" title="지휘 모드: 한 줄씩 다음 장면으로 넘겨요">
+      <span class="conduct-label">지휘</span>
+      <button id="btnRowPrev" class="icon-btn" title="한 줄 되돌리기 (↑)">⤒</button>
+      <button id="btnRowNext" class="btn btn-accent" title="한 줄 넘기기 (↓ 또는 Enter)">한 줄 ⤓</button>
+      <button id="btnWave" class="btn" title="남은 줄을 차례로 자동으로 넘겨요 (W)">🌊 파도</button>
+      <select id="rowOrder" title="줄 넘기는 순서">
+        <option value="down">위→아래</option>
+        <option value="up">아래→위</option>
+      </select>
+      <label class="wave-speed" title="파도 속도 (줄 사이 시간)">
+        <input id="waveSpeed" type="range" min="100" max="1500" step="50" value="400">
+        <span id="waveSpeedLabel">0.4초</span>
+      </label>
+    </div>
     <div class="audio-ctrl">
       <button id="btnPlay" class="icon-btn play" title="재생 / 일시정지 (스페이스바)">▶</button>
       <span id="timeNow">0:00</span>

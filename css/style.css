@@ -139,6 +139,24 @@ code { background: #000; padding: 1px 5px; border-radius: 4px; }
   border-radius: 6px; padding: 4px 6px;
 }
 
+/* 지휘 모드 */
+.conduct-ctrl {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid #a16207;
+  border-radius: 10px;
+  background: rgba(250, 204, 21, .06);
+}
+.conduct-label { color: #facc15; font-weight: bold; font-size: 14px; }
+.conduct-ctrl select {
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 6px;
+}
+.wave-speed { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
+.wave-speed input { width: 80px; accent-color: #facc15; }
+.wave-speed span { min-width: 34px; font-variant-numeric: tabular-nums; }
+#canvas { cursor: pointer; }
+
 /* ---------- 관리 창 ---------- */
 .modal {
   position: fixed; inset: 0;

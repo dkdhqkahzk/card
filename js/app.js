@@ -28,8 +28,15 @@
     fit: "stretch",
     showHands: true,
     packed: false,     // 붙여보기: 간격 없이 모아서 완성된 그림 확인
-    layout: null
+    layout: null,
+    // 지휘 모드: 줄마다 지금 보여주는 장면 번호
+    rowFrame: [],
+    anim: {},          // 줄 번호 → { from, start } 카드 뒤집기 애니메이션
+    order: "down",     // 넘기는 순서: down(위→아래) / up(아래→위)
+    waveDelay: 400,    // 파도 속도 (줄 사이 시간, ms)
+    waveTimer: null
   };
+  const FLIP_MS = 320; // 카드 한 줄이 뒤집히는 시간
 
   // ---------- 요소 ----------
   const $ = (id) => document.getElementById(id);
@@ -190,44 +197,70 @@
     const H = canvas.height / (window.devicePixelRatio || 1);
     ctx.clearRect(0, 0, W, H);
 
-    const frame = state.frames[state.frame];
+    syncRowFrames();
+    const now = performance.now();
+    let animating = false;
+    const pics = {}; // 장면 번호 → 그림 위치 (한 번만 계산)
+    const pic = (fi) => {
+      if (!(fi in pics)) {
+        const f = state.frames[fi];
+        pics[fi] = f && f.ok ? { img: f.img, r: imageRect(f.img, L.packedBox) } : null;
+      }
+      return pics[fi];
+    };
 
     // 1) 그림을 스케치북 수만큼 조각내서 한 장씩 붙이기
     //    줄 간격이 있어도 그림이 잘려 사라지지 않고, 모으면 하나로 이어져요.
-    const r = frame && frame.ok ? imageRect(frame.img, L.packedBox) : null;
+    //    지휘 모드에서는 줄마다 다른 장면을 보여줄 수 있어요.
     if (state.packed) {
-      // 붙여보기: 한 번에 그려서 조각 사이에 실선이 생기지 않게 해요
-      ctx.save();
-      ctx.beginPath();
-      L.cards.forEach((c) => ctx.rect(c.x, c.y, c.w, c.h));
-      ctx.clip();
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(L.box.x, L.box.y, L.box.w, L.box.h);
-      if (r) ctx.drawImage(frame.img, L.box.x + r.x, L.box.y + r.y, r.w, r.h);
-      ctx.restore();
-    } else L.cards.forEach((c) => {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(c.x, c.y, c.w, c.h);
-      ctx.clip();
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(c.x, c.y, c.w, c.h);
-      if (r) ctx.drawImage(frame.img, c.x - c.px + r.x, c.y - c.py + r.y, r.w, r.h);
-      ctx.restore();
-    });
-
-    // 2) 스케치북 테두리와 가운데 접힌 선 (붙여보기에서는 숨겨요)
-    const lw = Math.max(1, L.cw * 0.012);
-    if (!state.packed) L.cards.forEach((c) => {
-      ctx.strokeStyle = "rgba(0,0,0,.55)";
-      ctx.lineWidth = lw;
-      ctx.strokeRect(c.x + lw / 2, c.y + lw / 2, c.w - lw, c.h - lw);
-      ctx.strokeStyle = "rgba(0,0,0,.28)";
-      ctx.beginPath();
-      ctx.moveTo(c.x + c.w / 2, c.y + 2);
-      ctx.lineTo(c.x + c.w / 2, c.y + c.h - 2);
-      ctx.stroke();
-    });
+      // 붙여보기: 줄 단위로 한 번에 그려서 조각 사이에 실선이 생기지 않게 해요
+      state.anim = {};
+      L.rowInfo.forEach((row, ri) => {
+        const p = pic(state.rowFrame[ri]);
+        ctx.save();
+        ctx.beginPath();
+        L.cards.forEach((c) => { if (c.row === ri) ctx.rect(c.x, c.y, c.w, c.h); });
+        ctx.clip();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(L.box.x, L.box.y, L.box.w, L.box.h);
+        if (p) ctx.drawImage(p.img, L.box.x + p.r.x, L.box.y + p.r.y, p.r.w, p.r.h);
+        ctx.restore();
+      });
+    } else {
+      const lw = Math.max(1, L.cw * 0.012);
+      L.cards.forEach((c) => {
+        // 뒤집기 애니메이션: 앞 절반은 이전 그림이 접히고, 뒤 절반은 새 그림이 펴져요
+        let fi = state.rowFrame[c.row], sy = 1;
+        const a = state.anim[c.row];
+        if (a) {
+          const t = Math.min(1, (now - a.start) / FLIP_MS);
+          if (t < 1) animating = true; else delete state.anim[c.row];
+          if (t < 0.5) { fi = a.from; sy = 1 - t * 2; } else sy = t * 2 - 1;
+        }
+        const p = pic(fi);
+        const cy = c.y + c.h / 2;
+        ctx.save();
+        ctx.translate(0, cy);
+        ctx.scale(1, Math.max(sy, 0.03));
+        ctx.translate(0, -cy);
+        ctx.beginPath();
+        ctx.rect(c.x, c.y, c.w, c.h);
+        ctx.clip();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(c.x, c.y, c.w, c.h);
+        if (p) ctx.drawImage(p.img, c.x - c.px + p.r.x, c.y - c.py + p.r.y, p.r.w, p.r.h);
+        // 2) 스케치북 테두리와 가운데 접힌 선
+        ctx.strokeStyle = "rgba(0,0,0,.55)";
+        ctx.lineWidth = lw;
+        ctx.strokeRect(c.x + lw / 2, c.y + lw / 2, c.w - lw, c.h - lw);
+        ctx.strokeStyle = "rgba(0,0,0,.28)";
+        ctx.beginPath();
+        ctx.moveTo(c.x + c.w / 2, c.y + 2);
+        ctx.lineTo(c.x + c.w / 2, c.y + c.h - 2);
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
 
     // 3) 손 (스케치북 양쪽 가장자리를 가려요)
     if (state.showHands && !state.packed) {
@@ -239,7 +272,23 @@
       });
     }
 
+    // 4) 지휘 모드: 다음에 넘어갈 줄 왼쪽에 ▶ 표시
+    const nextRow = nextRowToFlip();
+    if (nextRow >= 0 && state.frames.length > 1) {
+      const row = L.rowInfo[nextRow];
+      const s = Math.min(14, L.ch * 0.18);
+      const x = L.box.x - 12;
+      ctx.beginPath();
+      ctx.moveTo(x, row.cy);
+      ctx.lineTo(x - s * 1.2, row.cy - s);
+      ctx.lineTo(x - s * 1.2, row.cy + s);
+      ctx.closePath();
+      ctx.fillStyle = isMixed() ? "#facc15" : "rgba(250,204,21,.45)";
+      ctx.fill();
+    }
+
     el.emptyMsg.hidden = state.frames.length > 0;
+    if (animating) requestAnimationFrame(draw);
   }
 
   function drawHand(x, y, rx, ry) {
@@ -297,6 +346,9 @@
   function goTo(i) {
     const n = state.frames.length;
     state.frame = n ? Math.max(0, Math.min(n - 1, i)) : 0;
+    stopWave();
+    state.anim = {};
+    state.rowFrame = state.rows.map(() => state.frame);
     updateInfo();
     draw();
     renderImageList();
@@ -308,8 +360,130 @@
   $("btnLast").onclick = () => goTo(state.frames.length - 1);
   el.frameSlider.addEventListener("input", (e) => goTo(Number(e.target.value) - 1));
 
+  // ---------- 지휘 모드: 한 줄씩 그림 바꾸기 ----------
+  // 줄들은 항상 "지금 장면(lo)" 아니면 "다음 장면(hi)" 둘 중 하나를 보여줘요.
+  function syncRowFrames() {
+    const n = state.rows.length;
+    while (state.rowFrame.length < n) state.rowFrame.push(state.frame);
+    state.rowFrame.length = n;
+  }
+  function rowOrder() {
+    const idx = state.rows.map((_, i) => i);
+    return state.order === "up" ? idx.reverse() : idx;
+  }
+  function lo() { return Math.min(...state.rowFrame); }
+  function hi() { return Math.max(...state.rowFrame); }
+  function isMixed() { syncRowFrames(); return lo() !== hi(); }
+
+  // 다음에 넘어갈 줄 (없으면 -1)
+  function nextRowToFlip() {
+    syncRowFrames();
+    if (isMixed()) { const h = hi(); return rowOrder().find((r) => state.rowFrame[r] !== h); }
+    return state.frame + 1 < state.frames.length ? rowOrder()[0] : -1;
+  }
+
+  function setRow(r, fi) {
+    if (state.rowFrame[r] === fi) return;
+    state.anim[r] = { from: state.rowFrame[r], start: performance.now() };
+    state.rowFrame[r] = fi;
+  }
+
+  function afterRowChange() {
+    if (!isMixed()) state.frame = state.rowFrame[0];
+    else state.frame = lo();
+    updateInfo();
+    renderImageList();
+    draw();
+  }
+
+  // 한 줄 넘기기 (다음 장면으로)
+  function flipNextRow() {
+    const r = nextRowToFlip();
+    if (r < 0) return false;
+    setRow(r, isMixed() ? hi() : state.frame + 1);
+    afterRowChange();
+    return true;
+  }
+
+  // 한 줄 되돌리기
+  function unflipRow() {
+    stopWave();
+    syncRowFrames();
+    const order = rowOrder().reverse();
+    if (isMixed()) {
+      const h = hi(), l = lo();
+      setRow(order.find((r) => state.rowFrame[r] === h), l);
+    } else {
+      if (state.frame <= 0) return;
+      setRow(order[0], state.frame - 1); // 이전 장면으로 거꾸로 파도
+    }
+    afterRowChange();
+  }
+
+  // 줄을 직접 눌러서 넘기기 / 되돌리기
+  function toggleRow(r) {
+    stopWave();
+    syncRowFrames();
+    if (isMixed()) setRow(r, state.rowFrame[r] === hi() ? lo() : hi());
+    else if (state.frame + 1 < state.frames.length) setRow(r, state.frame + 1);
+    else return;
+    afterRowChange();
+  }
+
+  // 파도: 남은 줄을 차례대로 자동으로 넘겨요
+  function startWave() {
+    if (state.waveTimer) { stopWave(); return; }
+    if (!flipNextRow()) return;
+    const tick = () => {
+      if (!isMixed()) { stopWave(); return; }
+      flipNextRow();
+      state.waveTimer = setTimeout(tick, state.waveDelay);
+    };
+    state.waveTimer = setTimeout(tick, state.waveDelay);
+    updateWaveButton();
+  }
+  function stopWave() {
+    if (state.waveTimer) clearTimeout(state.waveTimer);
+    state.waveTimer = null;
+    updateWaveButton();
+  }
+  function updateWaveButton() {
+    const b = $("btnWave");
+    if (b) b.textContent = state.waveTimer ? "■ 멈춤" : "🌊 파도";
+  }
+
+  $("btnRowNext").onclick = flipNextRow;
+  $("btnRowPrev").onclick = unflipRow;
+  $("btnWave").onclick = startWave;
+  $("rowOrder").addEventListener("change", (e) => { state.order = e.target.value; draw(); });
+  const speedEl = $("waveSpeed");
+  const speedLabel = $("waveSpeedLabel");
+  const applySpeed = () => {
+    state.waveDelay = Number(speedEl.value);
+    speedLabel.textContent = (state.waveDelay / 1000).toFixed(1) + "초";
+  };
+  speedEl.addEventListener("input", applySpeed);
+  applySpeed();
+
+  // 무대의 줄을 클릭하면 그 줄만 넘겨요
+  canvas.addEventListener("click", (e) => {
+    const L = state.layout;
+    if (!L || state.frames.length < 2) return;
+    const rect = canvas.getBoundingClientRect();
+    const y = e.clientY - rect.top, x = e.clientX - rect.left;
+    if (x < L.box.x - 30 || x > L.box.x + L.box.w + 10) return;
+    const r = L.rowInfo.findIndex((row) => y >= row.y && y <= row.y + L.ch);
+    if (r >= 0) toggleRow(r);
+  });
+
   function updateInfo() {
     const n = state.frames.length;
+    syncRowFrames();
+    if (n && isMixed()) {
+      const h = hi();
+      const done = state.rowFrame.filter((f) => f === h).length;
+      el.frameCounter.textContent = (lo() + 1) + "→" + (h + 1) + " / " + n + " (" + done + "/" + state.rows.length + "줄)";
+    } else
     el.frameCounter.textContent = n ? (state.frame + 1) + " / " + n : "0 / 0";
     el.frameSlider.max = Math.max(1, n);
     el.frameSlider.value = state.frame + 1;
@@ -485,6 +659,11 @@
       ArrowLeft: () => goTo(state.frame - 1),
       Home: () => goTo(0),
       End: () => goTo(state.frames.length - 1),
+      ArrowDown: flipNextRow,
+      Enter: flipNextRow,
+      ArrowUp: unflipRow,
+      w: startWave,
+      W: startWave,
       " ": togglePlay,
       f: toggleFullscreen,
       F: toggleFullscreen
